@@ -2,7 +2,6 @@
 
 #=====portal_operator.py=========
 
-
 import streamlit as st
 
 from repositories.operatori_repository import (
@@ -146,6 +145,27 @@ def render_portal_operator() -> None:
         key=key_mas_sel,
     )
     masina_obj = masini_map_den[sel_masina_lbl]
+    masina_id_sel = int(masina_obj["id"])
+    stare_curenta_db = str(masina_obj.get("stare_operare") or "Funcțională").strip()
+
+    if stare_curenta_db and stare_curenta_db != "Funcțională":
+        c_st1, c_st2 = st.columns([2.6, 1.4], vertical_alignment="center")
+        with c_st1:
+            st.warning(f"⚠️ Stare curentă înregistrată pentru **{masina_obj['denumire']}**: **{stare_curenta_db}**")
+        with c_st2:
+            if st.button(
+                "✅ Repune mașina în stare activă",
+                key=f"btn_activeaza_masina_{masina_id_sel}",
+                use_container_width=True,
+            ):
+                try:
+                    SesizariOperatoriRepository.activeaza_masina(
+                        masina_id=masina_id_sel,
+                        operator_nume=operator["nume"],
+                    )
+                    st.success(f"✅ Mașina **{masina_obj['denumire']}** a revenit în stare activă (**Funcțională**).")
+                except Exception as exc:
+                    st.error(f"❌ Eroare la repunerea mașinii în stare activă: {exc}")
 
     erori_cunoscute = [e.strip() for e in str(masina_obj.get("erori") or "").split(",") if e.strip()]
 
@@ -203,7 +223,7 @@ def render_portal_operator() -> None:
                             "operator_nume": operator["nume"],
                             "firma_id": firma_id,
                             "firma_nume": firma_nume,
-                            "masina_id": int(masina_obj["id"]),
+                            "masina_id": masina_id_sel,
                             "masina_nume": str(masina_obj["denumire"]).strip(),
                             "cod_eroare": cod_eroare_final,
                             "manifestare": manifestare_curata,
