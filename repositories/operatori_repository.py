@@ -168,7 +168,8 @@ class OperatoriRepository(BaseRepository):
             query = """
                 SELECT id, firma_id, denumire, COALESCE(tip_masina, '') AS tip_masina,
                        COALESCE(serie, '') AS serie, COALESCE(erori, '') AS erori,
-                       COALESCE(subansambluri, '') AS subansambluri
+                       COALESCE(subansambluri, '') AS subansambluri,
+                       COALESCE(stare_operare, 'Funcțională') AS stare_operare
                 FROM masini
                 WHERE firma_id = %s AND id = ANY(%s)
                 ORDER BY denumire ASC
@@ -178,7 +179,8 @@ class OperatoriRepository(BaseRepository):
         query = """
             SELECT id, firma_id, denumire, COALESCE(tip_masina, '') AS tip_masina,
                    COALESCE(serie, '') AS serie, COALESCE(erori, '') AS erori,
-                   COALESCE(subansambluri, '') AS subansambluri
+                   COALESCE(subansambluri, '') AS subansambluri,
+                   COALESCE(stare_operare, 'Funcțională') AS stare_operare
             FROM masini
             WHERE firma_id = %s
             ORDER BY denumire ASC
