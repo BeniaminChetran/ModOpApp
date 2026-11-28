@@ -88,6 +88,22 @@ def asigura_schema_operatori_once() -> bool:
     return True
 
 
+def _asigura_coloane_stare_masini() -> None:
+    try:
+        with db_cursor() as cur:
+            cur.execute(
+                """
+                ALTER TABLE masini
+                ADD COLUMN IF NOT EXISTS stare_operare VARCHAR(80) DEFAULT 'Funcțională',
+                ADD COLUMN IF NOT EXISTS ultim_defect_raportat TEXT DEFAULT '',
+                ADD COLUMN IF NOT EXISTS raportat_de VARCHAR(150) DEFAULT '',
+                ADD COLUMN IF NOT EXISTS data_raportare_defect TIMESTAMP
+                """
+            )
+    except Exception as exc:
+        logger.warning("Nu s-au putut asigura coloanele de stare pe tabela masini: %s", exc)
+
+
 def _parse_int_list(val) -> list[int]:
     if not val:
         return []
@@ -150,6 +166,7 @@ class OperatoriRepository(BaseRepository):
     @st.cache_data(ttl=120, show_spinner=False)
     def get_masini_permise_operator(cls_or_self, operator_id: int) -> list[dict]:
         asigura_schema_operatori_once()
+        _asigura_coloane_stare_masini()
         op = BaseRepository().fetch_one(
             """
             SELECT id, firma_id, COALESCE(masini_alocate_json, '[]'::jsonb) AS masini_alocate_json
@@ -242,6 +259,7 @@ class SesizariOperatoriRepository(BaseRepository):
     @classmethod
     def insert_sesizare(cls, data: dict) -> int | None:
         asigura_schema_operatori_once()
+        _asigura_coloane_stare_masini()
         stare = str(data.get("stare_masina") or OPTIUNI_STARE_MASINA_OP[0]).strip()
         if stare not in OPTIUNI_STARE_MASINA_OP:
             stare = OPTIUNI_STARE_MASINA_OP[0]
@@ -279,15 +297,6 @@ class SesizariOperatoriRepository(BaseRepository):
             with db_cursor() as cur:
                 cur.execute(
                     """
-                    ALTER TABLE masini
-                    ADD COLUMN IF NOT EXISTS stare_operare VARCHAR(80) DEFAULT 'Funcțională',
-                    ADD COLUMN IF NOT EXISTS ultim_defect_raportat TEXT DEFAULT '',
-                    ADD COLUMN IF NOT EXISTS raportat_de VARCHAR(150) DEFAULT '',
-                    ADD COLUMN IF NOT EXISTS data_raportare_defect TIMESTAMP
-                    """
-                )
-                cur.execute(
-                    """
                     UPDATE masini
                     SET stare_operare = %s,
                         ultim_defect_raportat = %s,
@@ -312,16 +321,8 @@ class SesizariOperatoriRepository(BaseRepository):
     @classmethod
     def activeaza_masina(cls, masina_id: int, operator_nume: str = "") -> None:
         asigura_schema_operatori_once()
+        _asigura_coloane_stare_masini()
         with db_cursor() as cur:
-            cur.execute(
-                """
-                ALTER TABLE masini
-                ADD COLUMN IF NOT EXISTS stare_operare VARCHAR(80) DEFAULT 'Funcțională',
-                ADD COLUMN IF NOT EXISTS ultim_defect_raportat TEXT DEFAULT '',
-                ADD COLUMN IF NOT EXISTS raportat_de VARCHAR(150) DEFAULT '',
-                ADD COLUMN IF NOT EXISTS data_raportare_defect TIMESTAMP
-                """
-            )
             cur.execute(
                 """
                 UPDATE masini
@@ -386,4 +387,3 @@ class SesizariOperatoriRepository(BaseRepository):
             (str(raspuns_birou or "").strip(), str(status_nou or "Răspuns trimis").strip(), int(sesizare_id)),
         )
         invalideaza_cache_operatori()
-        
