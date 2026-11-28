@@ -1,5 +1,7 @@
+# -----------------------------------------
+# ---- ModOpApp/repositories/operatori_repository.py
+# -----------------------------------------
 
-#============repositories/operatori_repository.py================
 from datetime import datetime
 import json
 import logging
@@ -306,6 +308,36 @@ class SesizariOperatoriRepository(BaseRepository):
         return int(res["id"]) if res else None
 
     @classmethod
+    def activeaza_masina(cls, masina_id: int, operator_nume: str = "") -> None:
+        asigura_schema_operatori_once()
+        with db_cursor() as cur:
+            cur.execute(
+                """
+                ALTER TABLE masini
+                ADD COLUMN IF NOT EXISTS stare_operare VARCHAR(80) DEFAULT 'Funcțională',
+                ADD COLUMN IF NOT EXISTS ultim_defect_raportat TEXT DEFAULT '',
+                ADD COLUMN IF NOT EXISTS raportat_de VARCHAR(150) DEFAULT '',
+                ADD COLUMN IF NOT EXISTS data_raportare_defect TIMESTAMP
+                """
+            )
+            cur.execute(
+                """
+                UPDATE masini
+                SET stare_operare = 'Funcțională',
+                    ultim_defect_raportat = '',
+                    raportat_de = %s,
+                    data_raportare_defect = %s
+                WHERE id = %s
+                """,
+                (
+                    str(operator_nume or "").strip(),
+                    datetime.now(),
+                    int(masina_id),
+                ),
+            )
+        invalideaza_cache_operatori()
+
+    @classmethod
     @st.cache_data(ttl=30, show_spinner=False)
     def get_sesizari_recente(
         cls_or_self=None,
@@ -353,32 +385,3 @@ class SesizariOperatoriRepository(BaseRepository):
         )
         invalideaza_cache_operatori()
         
-@classmethod
-    def activeaza_masina(cls, masina_id: int, operator_nume: str = "") -> None:
-        asigura_schema_operatori_once()
-        with db_cursor() as cur:
-            cur.execute(
-                """
-                ALTER TABLE masini
-                ADD COLUMN IF NOT EXISTS stare_operare VARCHAR(80) DEFAULT 'Funcțională',
-                ADD COLUMN IF NOT EXISTS ultim_defect_raportat TEXT DEFAULT '',
-                ADD COLUMN IF NOT EXISTS raportat_de VARCHAR(150) DEFAULT '',
-                ADD COLUMN IF NOT EXISTS data_raportare_defect TIMESTAMP
-                """
-            )
-            cur.execute(
-                """
-                UPDATE masini
-                SET stare_operare = 'Funcțională',
-                    ultim_defect_raportat = '',
-                    raportat_de = %s,
-                    data_raportare_defect = %s
-                WHERE id = %s
-                """,
-                (
-                    str(operator_nume or "").strip(),
-                    datetime.now(),
-                    int(masina_id),
-                ),
-            )
-        invalideaza_cache_operatori()
