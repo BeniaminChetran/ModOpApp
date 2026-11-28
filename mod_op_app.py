@@ -3,7 +3,10 @@
 
 import os
 import sys
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
 import streamlit as st
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -13,7 +16,8 @@ for path in (APP_ROOT, BASE_DIR):
     if os.path.isdir(path) and path not in sys.path:
         sys.path.insert(0, path)
 
-load_dotenv(os.path.join(APP_ROOT, ".env"))
+if load_dotenv is not None:
+    load_dotenv(os.path.join(APP_ROOT, ".env"))
 
 from pages.portal_operator import render_portal_operator
 
