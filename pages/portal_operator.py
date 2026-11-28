@@ -1,8 +1,9 @@
-
-
-#=====portal_operator.py=========
+# -----------------------------------------
+# ---- ModOpApp/pages/portal_operator.py
+# -----------------------------------------
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from repositories.operatori_repository import (
     OPTIUNI_STARE_MASINA_OP,
@@ -11,56 +12,157 @@ from repositories.operatori_repository import (
     SesizariOperatoriRepository,
 )
 
+STORAGE_KEY_OP_ID = "nexind_mod_op_id"
+
+
+def _extrage_query_str(cheie: str) -> str:
+    val = st.query_params.get(cheie)
+    return str(val).strip() if val is not None else ""
+
 
 def _extrage_query_int(cheie: str) -> int | None:
-    val = st.query_params.get(cheie)
-    if val is None:
+    txt = _extrage_query_str(cheie)
+    if not txt:
         return None
     try:
-        return int(str(val).strip())
+        return int(txt)
     except (ValueError, TypeError):
         return None
 
 
-def _identifica_operator(operatori_activi: list[dict]) -> dict | None:
+def _injecteaza_sync_local_storage(op_id_curent: int | None, reset_storage: bool = False) -> None:
+    """Sincronizează operator_id cu localStorage-ul telefonului/browserului."""
+    if reset_storage:
+        js_action = f"""
+            window.parent.localStorage.removeItem('{STORAGE_KEY_OP_ID}');
+            const url = new URL(window.parent.location.href);
+            url.searchParams.delete('op');
+            window.parent.history.replaceState({{}}, '', url.toString());
+        """
+    elif op_id_curent is not None:
+        js_action = f"""
+            window.parent.localStorage.setItem('{STORAGE_KEY_OP_ID}', '{int(op_id_curent)}');
+            const url = new URL(window.parent.location.href);
+            if (url.searchParams.get('op') !== '{int(op_id_curent)}') {{
+                url.searchParams.set('op', '{int(op_id_curent)}');
+                window.parent.history.replaceState({{}}, '', url.toString());
+            }}
+        """
+    else:
+        js_action = f"""
+            const savedId = window.parent.localStorage.getItem('{STORAGE_KEY_OP_ID}');
+            const url = new URL(window.parent.location.href);
+            if (savedId && !url.searchParams.get('op')) {{
+                url.searchParams.set('op', savedId);
+                window.parent.location.replace(url.toString());
+            }}
+        """
+
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            try {{
+                {js_action}
+            }} catch (e) {{
+                console.warn("ModOpApp storage sync:", e);
+            }}
+        }})();
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
+
+
+def _normalizeaza_telefon(tel: str) -> str:
+    return "".join(ch for ch in str(tel or "") if ch.isdigit())
+
+
+def _identifica_operator_direct(operatori_activi: list[dict]) -> dict | None:
     if not operatori_activi:
         st.warning("⚠️ Nu există operatori activi definiți în sistem. Contactează biroul pentru configurare.")
         return None
 
     op_map_id = {int(op["id"]): op for op in operatori_activi}
-    op_map_lbl = {f"{op['nume']} — {op['firma_nume']}": op for op in operatori_activi}
-    opt_lbl = list(op_map_lbl.keys())
 
+    # 1. Verificăm dacă avem deja în sesiune sau în URL (?op=ID)
+    op_id_sesiune = st.session_state.get("mod_op_locked_id")
     qp_op_id = _extrage_query_int("op")
-    if qp_op_id in op_map_id and "mod_op_sel_lbl" not in st.session_state:
-        op_qr = op_map_id[qp_op_id]
-        st.session_state["mod_op_sel_lbl"] = f"{op_qr['nume']} — {op_qr['firma_nume']}"
 
-    if st.session_state.get("mod_op_sel_lbl") not in opt_lbl:
-        st.session_state["mod_op_sel_lbl"] = opt_lbl[0]
+    op_gasit = None
+    if qp_op_id in op_map_id:
+        op_gasit = op_map_id[qp_op_id]
+    elif op_id_sesiune in op_map_id:
+        op_gasit = op_map_id[op_id_sesiune]
 
-    sel_lbl = st.selectbox(
-        "👤 Selectează Operatorul",
-        options=opt_lbl,
-        key="mod_op_sel_lbl",
-    )
-    operator_sel = op_map_lbl[sel_lbl]
+    # 2. Dacă nu avem încă ?op=ID în URL, încercăm restaurarea automată din localStorage
+    if op_gasit is None and not st.session_state.get("_mod_op_ls_checked", False):
+        st.session_state["_mod_op_ls_checked"] = True
+        _injecteaza_sync_local_storage(None, reset_storage=False)
 
-    cod_necesar = str(operator_sel.get("cod_acces") or "").strip()
-    if cod_necesar:
-        auth_key = f"mod_op_auth_{operator_sel['id']}"
-        if not st.session_state.get(auth_key, False):
-            with st.form(f"form_pin_op_{operator_sel['id']}"):
-                pin_introdus = st.text_input("🔑 Cod acces / PIN operator", type="password")
-                if st.form_submit_button("Continuă", type="primary", use_container_width=True):
+    # 3. Dacă operatorul este identificat (din link personal sau din memoria telefonului)
+    if op_gasit is not None:
+        cod_necesar = str(op_gasit.get("cod_acces") or "").strip()
+        auth_key = f"mod_op_auth_{op_gasit['id']}"
+        if cod_necesar and not st.session_state.get(auth_key, False):
+            st.info(f"👤 Bun venit, **{op_gasit['nume']}** ({op_gasit['firma_nume']})")
+            with st.form(f"form_pin_op_{op_gasit['id']}"):
+                pin_introdus = st.text_input("🔑 Introdu codul tău PIN", type="password")
+                if st.form_submit_button("Intră în cont", type="primary", use_container_width=True):
                     if pin_introdus.strip() == cod_necesar:
                         st.session_state[auth_key] = True
+                        st.session_state["mod_op_locked_id"] = int(op_gasit["id"])
                         st.rerun()
                     else:
-                        st.error("❌ Cod de acces incorect.")
+                        st.error("❌ Cod PIN incorect.")
             return None
 
-    return operator_sel
+        st.session_state["mod_op_locked_id"] = int(op_gasit["id"])
+        _injecteaza_sync_local_storage(int(op_gasit["id"]), reset_storage=False)
+        return op_gasit
+
+    # 4. Dispozitiv complet nou (fără link ?op=ID și fără date salvate în telefon):
+    # Operatorul își introduce o singură dată numărul de telefon (nu vede lista cu ceilalți operatori)
+    st.info("📱 Introdu **numărul tău de telefon** (înregistrat la birou) pentru conectare automată pe acest dispozitiv.")
+    with st.form("form_login_telefon_operator"):
+        tel_input = st.text_input(
+            "📞 Număr de telefon",
+            placeholder="ex: 0722123456",
+        )
+        pin_input = st.text_input(
+            "🔑 Cod PIN (doar dacă ai primit unul de la birou)",
+            type="password",
+        )
+        conecteaza = st.form_submit_button("Conectează-mă", type="primary", use_container_width=True)
+
+        if conecteaza:
+            tel_curat = _normalizeaza_telefon(tel_input)
+            if len(tel_curat) < 6:
+                st.error("⚠️ Introdu un număr de telefon valid.")
+                return None
+
+            potriviri = [
+                op for op in operatori_activi
+                if _normalizeaza_telefon(op.get("telefon")) == tel_curat
+            ]
+            if not potriviri:
+                st.error("❌ Numărul de telefon nu este asociat niciunui operator activ. Verifică cu biroul.")
+                return None
+
+            op_ales = potriviri[0]
+            cod_necesar = str(op_ales.get("cod_acces") or "").strip()
+            if cod_necesar and pin_input.strip() != cod_necesar:
+                st.error("❌ Codul PIN este incorect.")
+                return None
+
+            st.session_state[f"mod_op_auth_{op_ales['id']}"] = True
+            st.session_state["mod_op_locked_id"] = int(op_ales["id"])
+            st.query_params["op"] = str(op_ales["id"])
+            _injecteaza_sync_local_storage(int(op_ales["id"]), reset_storage=False)
+            st.rerun()
+
+    return None
 
 
 def _render_istoric_si_raspunsuri(operator_id: int, firma_id: int) -> None:
@@ -106,7 +208,7 @@ def render_portal_operator() -> None:
     st.title("👷 Raportare Stare Mașină")
 
     operatori_activi = OperatoriRepository.get_operatori_activi()
-    operator = _identifica_operator(operatori_activi)
+    operator = _identifica_operator_direct(operatori_activi)
     if operator is None:
         return
 
@@ -238,3 +340,13 @@ def render_portal_operator() -> None:
 
     st.markdown("---")
     _render_istoric_si_raspunsuri(operator_id=op_id, firma_id=firma_id)
+
+    st.markdown("---")
+    if st.button("🔄 Schimbă operatorul pe acest dispozitiv", key="mod_op_btn_schimba_cont"):
+        st.session_state.pop("mod_op_locked_id", None)
+        st.session_state.pop(f"mod_op_auth_{op_id}", None)
+        st.session_state["_mod_op_ls_checked"] = True
+        if "op" in st.query_params:
+            del st.query_params["op"]
+        _injecteaza_sync_local_storage(None, reset_storage=True)
+        st.rerun()
