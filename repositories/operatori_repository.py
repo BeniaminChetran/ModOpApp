@@ -1,5 +1,5 @@
 # -----------------------------------------
-# ---- ModOpApp/repositories/operatori_repository.py
+# ----repositories/operatori_repository.py
 # -----------------------------------------
 
 from datetime import datetime
@@ -36,9 +36,18 @@ OPTIUNI_URGENTA_OP = (
 
 OPTIUNI_STATUS_SESIZARE = (
     "Nouă",
+    "Preluat",
+    "În așteptare",
+    "Rezolvat",
     "Răspuns trimis",
     "Preluată în intervenție",
     "Închisă",
+)
+
+OPTIUNI_STATUS_RAPID_DASHBOARD = (
+    "Preluat",
+    "În așteptare",
+    "Rezolvat",
 )
 
 
@@ -386,4 +395,35 @@ class SesizariOperatoriRepository(BaseRepository):
             """,
             (str(raspuns_birou or "").strip(), str(status_nou or "Răspuns trimis").strip(), int(sesizare_id)),
         )
+        invalideaza_cache_operatori()
+        
+@classmethod
+def actualizeaza_status_sesizare(
+        cls,
+        sesizare_id: int,
+        status_nou: str,
+        raspuns_birou: str | None = None,
+    ) -> None:
+        """Actualizează rapid statusul sesizării (ex: Preluat, În așteptare, Rezolvat) și opțional răspunsul."""
+        asigura_schema_operatori_once()
+        status_curat = str(status_nou or "Preluat").strip()
+        if raspuns_birou is not None:
+            cls().execute(
+                """
+                UPDATE sesizari_operatori
+                SET status_sesizare = %s,
+                    raspuns_birou = %s
+                WHERE id = %s
+                """,
+                (status_curat, str(raspuns_birou).strip(), int(sesizare_id)),
+            )
+        else:
+            cls().execute(
+                """
+                UPDATE sesizari_operatori
+                SET status_sesizare = %s
+                WHERE id = %s
+                """,
+                (status_curat, int(sesizare_id)),
+            )
         invalideaza_cache_operatori()
