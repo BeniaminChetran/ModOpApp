@@ -31,7 +31,6 @@ def _extrage_query_int(cheie: str) -> int | None:
 
 
 def _injecteaza_sync_local_storage(op_id_curent: int | None, reset_storage: bool = False) -> None:
-    """Sincronizează operator_id cu localStorage-ul telefonului/browserului."""
     if reset_storage:
         js_action = f"""
             window.parent.localStorage.removeItem('{STORAGE_KEY_OP_ID}');
@@ -85,8 +84,6 @@ def _identifica_operator_direct(operatori_activi: list[dict]) -> dict | None:
         return None
 
     op_map_id = {int(op["id"]): op for op in operatori_activi}
-
-    # 1. Verificăm dacă avem deja în sesiune sau în URL (?op=ID)
     op_id_sesiune = st.session_state.get("mod_op_locked_id")
     qp_op_id = _extrage_query_int("op")
 
@@ -96,12 +93,10 @@ def _identifica_operator_direct(operatori_activi: list[dict]) -> dict | None:
     elif op_id_sesiune in op_map_id:
         op_gasit = op_map_id[op_id_sesiune]
 
-    # 2. Dacă nu avem încă ?op=ID în URL, încercăm restaurarea automată din localStorage
     if op_gasit is None and not st.session_state.get("_mod_op_ls_checked", False):
         st.session_state["_mod_op_ls_checked"] = True
         _injecteaza_sync_local_storage(None, reset_storage=False)
 
-    # 3. Dacă operatorul este identificat (din link personal sau din memoria telefonului)
     if op_gasit is not None:
         cod_necesar = str(op_gasit.get("cod_acces") or "").strip()
         auth_key = f"mod_op_auth_{op_gasit['id']}"
@@ -122,18 +117,10 @@ def _identifica_operator_direct(operatori_activi: list[dict]) -> dict | None:
         _injecteaza_sync_local_storage(int(op_gasit["id"]), reset_storage=False)
         return op_gasit
 
-    # 4. Dispozitiv complet nou (fără link ?op=ID și fără date salvate în telefon):
-    # Operatorul își introduce o singură dată numărul de telefon (nu vede lista cu ceilalți operatori)
     st.info("📱 Introdu **numărul tău de telefon** (înregistrat la birou) pentru conectare automată pe acest dispozitiv.")
     with st.form("form_login_telefon_operator"):
-        tel_input = st.text_input(
-            "📞 Număr de telefon",
-            placeholder="ex: 0722123456",
-        )
-        pin_input = st.text_input(
-            "🔑 Cod PIN (doar dacă ai primit unul de la birou)",
-            type="password",
-        )
+        tel_input = st.text_input("📞 Număr de telefon", placeholder="ex: 0722123456")
+        pin_input = st.text_input("🔑 Cod PIN (doar dacă ai primit unul de la birou)", type="password")
         conecteaza = st.form_submit_button("Conectează-mă", type="primary", use_container_width=True)
 
         if conecteaza:
